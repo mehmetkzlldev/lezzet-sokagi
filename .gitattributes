@@ -1,0 +1,4 @@
+# Kabuk betikleri ve tablo verisi her sistemde LF satır sonuyla tutulur
+*.sh text eol=lf
+*.awk text eol=lf
+*.tsv text eol=lf

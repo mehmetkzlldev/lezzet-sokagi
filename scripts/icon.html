@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>body{margin:0;background:transparent}canvas{display:block}</style></head>
+<body>
+<canvas id="c" width="1024" height="1024"></canvas>
+<script>
+// Lezzet Sokağı uygulama ikonu — koddan çizilir. ?mode=full|fg|bg|splash|splashdark
+const mode = new URLSearchParams(location.search).get('mode') || 'full';
+const c = document.getElementById('c');
+if (mode.startsWith('splash')) { c.width = 2732; c.height = 2732; }
+const g = c.getContext('2d');
+const W = c.width, H = c.height;
+
+function bg(x0, y0, s) {
+  const gr = g.createRadialGradient(x0 + s * 0.5, y0 + s * 0.38, s * 0.05, x0 + s * 0.5, y0 + s * 0.5, s * 0.75);
+  gr.addColorStop(0, '#ff8a4c');
+  gr.addColorStop(0.55, '#d8432f');
+  gr.addColorStop(1, '#6b1f3a');
+  g.fillStyle = gr;
+  g.fillRect(x0, y0, s, s);
+  // tente şeritleri (üst)
+  const n = 8, sw = s / n;
+  for (let i = 0; i < n; i++) {
+    g.fillStyle = i % 2 ? '#fff6e8' : '#e84a3b';
+    g.fillRect(x0 + i * sw, y0, sw, s * 0.16);
+    g.beginPath();
+    g.arc(x0 + i * sw + sw / 2, y0 + s * 0.16, sw / 2, 0, Math.PI);
+    g.fill();
+  }
+  g.fillStyle = 'rgba(0,0,0,0.12)';
+  g.fillRect(x0, y0 + s * 0.16, s, s * 0.012);
+  // çini bandı (alt)
+  const ty = y0 + s * 0.88;
+  g.fillStyle = '#2f6fa3';
+  g.fillRect(x0, ty, s, s * 0.12);
+  for (let i = 0; i < 10; i++) {
+    const cx = x0 + (i + 0.5) * (s / 10), cy = ty + s * 0.06;
+    g.fillStyle = '#fff6e8';
+    g.beginPath();
+    g.moveTo(cx, cy - s * 0.035); g.lineTo(cx + s * 0.035, cy); g.lineTo(cx, cy + s * 0.035); g.lineTo(cx - s * 0.035, cy); g.closePath();
+    g.fill();
+    g.fillStyle = '#23a38f';
+    g.beginPath(); g.arc(cx, cy, s * 0.012, 0, Math.PI * 2); g.fill();
+  }
+}
+
+function simit(cx, cy, r) {
+  const t = r * 0.36;
+  // gölge
+  g.fillStyle = 'rgba(60,10,20,0.35)';
+  g.beginPath(); g.ellipse(cx + r * 0.05, cy + r * 0.95, r * 1.05, r * 0.22, 0, 0, Math.PI * 2); g.fill();
+  // halka
+  const gr = g.createRadialGradient(cx - r * 0.3, cy - r * 0.4, r * 0.2, cx, cy, r * 1.25);
+  gr.addColorStop(0, '#f0b062');
+  gr.addColorStop(0.6, '#c7752c');
+  gr.addColorStop(1, '#8a4614');
+  g.fillStyle = gr;
+  g.beginPath();
+  g.arc(cx, cy, r + t / 2, 0, Math.PI * 2);
+  g.arc(cx, cy, r - t / 2, 0, Math.PI * 2, true);
+  g.fill('evenodd');
+  // parlama
+  g.strokeStyle = 'rgba(255,235,190,0.55)';
+  g.lineWidth = t * 0.22;
+  g.lineCap = 'round';
+  g.beginPath(); g.arc(cx, cy, r + t * 0.12, Math.PI * 1.1, Math.PI * 1.55); g.stroke();
+  // susamlar
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 70; i++) {
+    const a = rnd() * Math.PI * 2;
+    const rr = r + (rnd() - 0.5) * t * 0.8;
+    const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+    g.save();
+    g.translate(x, y);
+    g.rotate(rnd() * Math.PI);
+    g.fillStyle = rnd() < 0.8 ? '#fff3d6' : '#f7d79a';
+    g.beginPath(); g.ellipse(0, 0, t * 0.075, t * 0.035, 0, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+}
+
+function tea(cx, cy, h) {
+  const w = h * 0.42;
+  // tabak
+  g.fillStyle = '#e84a3b';
+  g.beginPath(); g.ellipse(cx, cy + h * 0.5, w * 0.95, w * 0.22, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#ffffff';
+  g.beginPath(); g.ellipse(cx, cy + h * 0.47, w * 0.8, w * 0.16, 0, 0, Math.PI * 2); g.fill();
+  // ince belli bardak
+  g.beginPath();
+  g.moveTo(cx - w * 0.5, cy - h * 0.5);
+  g.bezierCurveTo(cx - w * 0.5, cy - h * 0.1, cx - w * 0.22, cy, cx - w * 0.25, cy + h * 0.12);
+  g.bezierCurveTo(cx - w * 0.3, cy + h * 0.3, cx - w * 0.38, cy + h * 0.42, cx - w * 0.3, cy + h * 0.46);
+  g.lineTo(cx + w * 0.3, cy + h * 0.46);
+  g.bezierCurveTo(cx + w * 0.38, cy + h * 0.42, cx + w * 0.3, cy + h * 0.3, cx + w * 0.25, cy + h * 0.12);
+  g.bezierCurveTo(cx + w * 0.22, cy, cx + w * 0.5, cy - h * 0.1, cx + w * 0.5, cy - h * 0.5);
+  g.closePath();
+  const tg = g.createLinearGradient(cx - w / 2, 0, cx + w / 2, 0);
+  tg.addColorStop(0, '#7a1d08');
+  tg.addColorStop(0.5, '#c2410c');
+  tg.addColorStop(1, '#7a1d08');
+  g.fillStyle = tg;
+  g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.85)';
+  g.lineWidth = h * 0.03;
+  g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.35)';
+  g.fillRect(cx - w * 0.36, cy - h * 0.42, w * 0.1, h * 0.35);
+  // buhar
+  g.strokeStyle = 'rgba(255,255,255,0.7)';
+  g.lineWidth = h * 0.045;
+  g.lineCap = 'round';
+  for (let k = -1; k <= 1; k++) {
+    g.beginPath();
+    const x = cx + k * w * 0.28;
+    g.moveTo(x, cy - h * 0.6);
+    g.bezierCurveTo(x - w * 0.15, cy - h * 0.75, x + w * 0.15, cy - h * 0.85, x, cy - h * 1.0);
+    g.stroke();
+  }
+}
+
+function emblem(x0, y0, s) {
+  simit(x0 + s * 0.44, y0 + s * 0.53, s * 0.24);
+  tea(x0 + s * 0.74, y0 + s * 0.6, s * 0.3);
+}
+
+if (mode === 'full') { bg(0, 0, W); emblem(0, 0, W); }
+else if (mode === 'bg') { bg(0, 0, W); }
+else if (mode === 'fg') { g.clearRect(0, 0, W, H); emblem(W * 0.12, H * 0.1, W * 0.76); }
+else {
+  const dark = mode === 'splashdark';
+  const gr = g.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H / 2, W * 0.7);
+  gr.addColorStop(0, dark ? '#4a2f6b' : '#ff9a5c');
+  gr.addColorStop(1, dark ? '#1d1430' : '#c43c2c');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, W, H);
+  const s = 900;
+  emblem(W / 2 - s / 2, H / 2 - s * 0.62, s);
+  g.font = '800 170px "Trebuchet MS", sans-serif';
+  g.textAlign = 'center';
+  g.fillStyle = 'rgba(0,0,0,0.25)';
+  g.fillText('Lezzet Sokağı', W / 2 + 6, H / 2 + 420 + 8);
+  g.fillStyle = '#ffe9b0';
+  g.fillText('Lezzet Sokağı', W / 2, H / 2 + 420);
+}
+document.title = 'done';
+</script>
+</body></html>

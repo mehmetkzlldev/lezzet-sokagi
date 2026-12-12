@@ -1,0 +1,19 @@
+node_modules/
+dist/
+dist-single/
+*.log
+.DS_Store
+android/.gradle/
+android/app/build/
+android/build/
+ios/App/Pods/
+ios/App/build/
+ios/DerivedData/
+lezzet-sokagi.zip
+
+# Oturuma özel çalışma notları
+production/session-logs/
+production/session-state/
+
+# Capacitor iOS: npx cap sync ile node_modules içinden yeniden üretilir
+ios/App/CapApp-SPM/symlinks/

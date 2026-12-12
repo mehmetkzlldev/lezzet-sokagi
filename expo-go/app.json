@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "Lezzet Sokağı",
+    "slug": "lezzet-sokagi",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.lezzetsokagi.game"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#e9764a",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.lezzetsokagi.game"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-asset"
+    ],
+    "backgroundColor": "#1d1430",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#e9764a"
+    },
+    "assetBundlePatterns": [
+      "assets/game.html"
+    ]
+  }
+}
