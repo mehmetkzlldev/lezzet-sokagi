@@ -431,7 +431,7 @@ export class World {
     prepareCityMaterial(DISTRICT_TINT[idx % DISTRICT_TINT.length]);
     for (let i = -2; i < SHOPS.length + 2; i++) {
       if (i >= -1) {
-        const b = buildBuilding(idx * 1000 + i * 17 + 3);
+        const b = buildBuilding(idx * 1000 + i * 17 + 3, SPACING, true);
         b.position.set(i * SPACING, 0, -3.35);
         this.buildings.add(b);
       }
@@ -1187,9 +1187,9 @@ export class World {
     for (const m of this.shopModels) {
       if (!m) continue;
       m.signMat.emissiveIntensity = 0.05 + night * 0.9;
-      (m.glow.material as THREE.MeshBasicMaterial).opacity = night * 0.75;
+      (m.glow.material as THREE.MeshBasicMaterial).opacity = night * 0.46;
     }
-    for (const g of this.nightGlowMats) g.m.opacity = night * g.k;
+    for (const g of this.nightGlowMats) g.m.opacity = night * g.k * 0.65;
     if (this.stringLights) {
       const bm = this.stringLights.material as THREE.MeshStandardMaterial;
       bm.emissiveIntensity = 0.3 + night * 2.2;
@@ -1483,8 +1483,8 @@ export class World {
 
   private updateCamera(dt: number) {
     if (this.cinematic) {
-      this.camX = 3.5 + Math.sin(this.t * 0.18) * 5;
-      this.distTarget = (window.innerWidth < window.innerHeight ? PORTRAIT_DIST : LANDSCAPE_DIST) * 1.15;
+      this.camX = 0.65 + Math.sin(this.t * 0.21) * 0.85;
+      this.distTarget = (window.innerWidth < window.innerHeight ? PORTRAIT_DIST : LANDSCAPE_DIST) * 0.92;
     }
     if (this.focusX !== null) {
       this.camX += (this.focusX - this.camX) * Math.min(1, dt * 4);
@@ -1504,7 +1504,7 @@ export class World {
       this.camTarget.y + Math.sin(this.el) * d,
       this.camTarget.z + Math.cos(this.az) * Math.cos(this.el) * d,
     );
-    this.camera.lookAt(this.camTarget.x, 1.6, this.camTarget.z - 1.5);
+    this.camera.lookAt(this.camTarget.x, this.cinematic ? 3.1 : 1.6, this.camTarget.z - 1.5);
   }
 
   // ---------- Ana döngü ----------
@@ -1579,8 +1579,8 @@ export class World {
     this.updateSparkles(dt);
     if (this.composer && this.bloom) {
       const night = nightAmount(this.game.s.dayT);
-      this.bloom.strength = 0.14 + night * 0.55;
-      this.bloom.threshold = 0.88 - night * 0.22;
+      this.bloom.strength = 0.085 + night * 0.19;
+      this.bloom.threshold = 0.91 - night * 0.07;
       this.composer.render();
     } else this.renderer.render(this.scene, this.camera);
     if (this.adaptive) this.adapt();

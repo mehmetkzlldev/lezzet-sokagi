@@ -9,7 +9,7 @@ import {
   type Mods, type ShopRate,
 } from './economy.ts';
 import { KITCHENS, COOK_DAYS, kitchenFor, type KitchenDef } from './kitchens.ts';
-import { COOK, NO_UPGRADES, type CookResult, type CookUpgrades } from './cook.ts';
+import { COOK, goalProgress, NO_UPGRADES, type CookResult, type CookUpgrades } from './cook.ts';
 import { newShops, pickTasks, todayKey, yesterdayKey, type GameState, type Weather } from './state.ts';
 
 export type GameEvent =
@@ -424,7 +424,7 @@ export class Game {
   }
 
   /** Geçilen gün sayısı ve yıldızlar */
-  cookProgress(i: number): { day: number; stars: number[] } {
+  cookProgress(i: number): GameState['cook'][string] {
     return this.s.cook[SHOPS[i].id] ?? { day: 0, stars: [] };
   }
 
@@ -441,7 +441,7 @@ export class Game {
   }
 
   /** Mesai biter: para, yıldız ve ilk kez kazanılan her yıldız için nazar boncuğu */
-  finishShift(i: number, day: number, res: CookResult): { money: number; stars: number; newStars: number; gems: number; passed: boolean } {
+  finishShift(i: number, day: number, res: CookResult): { money: number; stars: number; newStars: number; gems: number; passed: boolean; medal: boolean } {
     const id = SHOPS[i].id;
     const money = Math.max(0, res.value) * this.cookUnit(i);
     this.addMoney(money);
@@ -454,13 +454,17 @@ export class Game {
     prog.stars[d - 1] = Math.max(old, stars);
     const passed = stars >= 1;
     if (passed) prog.day = Math.max(prog.day, d);
-    this.s.gems += newStars;
+    const bit = 1 << (d - 1);
+    const medal = goalProgress(d, res).met && !((prog.medals ?? 0) & bit);
+    if (medal) prog.medals = (prog.medals ?? 0) | bit;
+    const gems = newStars + Number(medal);
+    this.s.gems += gems;
     this.s.stats.shifts++;
     this.s.stats.served += res.served;
     this.progressTask('shift', 1);
     this.progressTask('serve', res.served);
     this.checkAchievements();
-    return { money, stars, newStars, gems: newStars, passed };
+    return { money, stars, newStars, gems, passed, medal };
   }
 
   cookUpgradeCost(i: number, key: keyof CookUpgrades): number {

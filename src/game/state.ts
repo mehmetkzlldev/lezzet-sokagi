@@ -47,7 +47,7 @@ export interface GameState {
   /** Kazanılan mevsim rozetleri (mevsim kimlikleri) */
   badges: string[];
   /** Mutfak ilerlemesi: dükkân kimliği → geçilen gün sayısı ve gün başına yıldız */
-  cook: Record<string, { day: number; stars: number[] }>;
+  cook: Record<string, { day: number; stars: number[]; medals?: number }>;
   /** Mutfak geliştirmeleri: dükkân kimliği → kademeler */
   cookUp: Record<string, CookUpgrades>;
   money: number;
@@ -244,7 +244,8 @@ export function migrate(raw: unknown): GameState {
     const c = obj(ck[k.shop]);
     const stars = (Array.isArray(c.stars) ? c.stars : []).slice(0, COOK_DAYS).map((x) => int(x, 0, 0, 3));
     const day = int(c.day, 0, 0, COOK_DAYS);
-    if (day > 0 || stars.length) s.cook[k.shop] = { day, stars };
+    const medals = int(c.medals, 0, 0, (1 << COOK_DAYS) - 1) & ((1 << day) - 1);
+    if (day > 0 || stars.length) s.cook[k.shop] = { day, stars, ...(medals ? { medals } : {}) };
     const u = obj(cu[k.shop]);
     const up = { speed: int(u.speed, 0, 0, COOK.maxUpgrade), slots: int(u.slots, 0, 0, COOK.maxUpgrade), plates: int(u.plates, 0, 0, COOK.maxUpgrade), patience: int(u.patience, 0, 0, COOK.maxUpgrade), price: int(u.price, 0, 0, COOK.maxUpgrade) };
     if (Object.values(up).some((v) => v > 0)) s.cookUp[k.shop] = up;

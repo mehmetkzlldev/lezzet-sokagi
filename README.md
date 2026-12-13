@@ -3,7 +3,7 @@
 İstanbul sahilinde tek bir simit tezgâhıyla başlayıp sokak lezzetleri imparatorluğu kurduğun, **3D çizgi film görünümlü** bir işletme simülasyonu.
 **iOS ve Android** için tek kod tabanı: Vite + TypeScript + Three.js + Capacitor.
 
-3D modellerin çoğu CC0 lisanslı KayKit paketlerinden gelir; karakterler, ikonlar, dokular ve sesler koddan üretilir.
+3D modellerin çoğu CC0 lisanslı KayKit paketlerinden gelir. Mutfak portreleri, sahil manzarası ve yiyecek görselleri Antigravity ile üretildi. Oyun bu WebP dosyalarını yerel olarak yükler.
 
 ## Ekran görüntüleri
 
@@ -14,6 +14,14 @@
 <sub>Oyunun kendisinden, iPhone 6,9" görünümünde otomatik çekildi (`npm run store:shots`, ardından `npm run readme:images`).</sub>
 
 ---
+
+## Servis ve ilerleme
+
+- İlk oyunda **Başla** ile simit tezgâhına gir. Kaydın varsa **Dükkânlar → Mesai seç** üzerinden açık mutfaklarına ulaşabilirsin.
+- Müşteriye dokunarak siparişini öne al. Yeniden dokunarak önceliği kaldır. Şef düğmesi adım adım ipuçlarını açar. Mola düğmesi müşteri sabrını ve pişirmeyi durdurur, tarifleri gösterir.
+- Bir müşterinin siparişini bitirdikten sonra 10 saniye içinde diğerini tamamlarsan seri devam eder. Her üçlü seride yiyecekler ve içecekler 8 saniyeliğine iki kat hızlı hazırlanır. Yanma süresi değişmez.
+- Günün servis, seri veya yıldız hedefini geçer puanla birlikte ilk kez tamamladığında bir ek nazar boncuğu alırsın. Ödül alınan günler kupayla işaretlenir.
+- Açılış çizimi ImageGen ile, menü ikonları ve tezgâh dokuları Antigravity ile üretildi. Bunlar `src/assets` içinde yerel WebP dosyalarıdır. Üretim servisleri oyun sırasında kullanılmaz.
 
 ## Oyun nasıl oynanır?
 
@@ -167,7 +175,8 @@ src/
   ui/ui.ts          Mobil arayüz: üst bilgi, alt menü, baloncuklar, bildirimler, öğretici
   ui/panels/        Paneller (dükkân, sokak, defter, görevler, taşınma, ayarlar) ve PanelHost sözleşmesi
   ui/dom.ts         Küçük DOM yardımcıları
-  ui/icons.ts       Özgün SVG ikon seti (menü, yemekler, süsler, hava, maskot)
+  ui/icons.ts       Arayüz ikonları ve dükkân simgeleri
+  ui/atlas.ts       Yemek, portre ve sahil görsellerinin WebP hücreleri
   three/merge.ts    Çizim çağrısı azaltma (statik parçaları birleştirme) ve bellek temizliği
   three/kit.ts      Hazır 3D modellerin yükleyicisi (KayKit, CC0)
   three/fx.ts       Deniz shader'ı ve son işlem (minyatür bulanıklığı, renk)

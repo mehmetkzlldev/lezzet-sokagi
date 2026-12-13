@@ -78,8 +78,8 @@ export function buildShopPanel(ui: PanelHost) {
   ui.sheetBody.append(
     tutHint,
     cookBtn,
-    h('div', { class: 'lvl-row' }, lvlBadge, h('div', { class: 'lvl-mid' }, h('div', { class: 'meter gold' }, msMeter), msText), ui.modeSeg(() => update())),
-    lvlBtn,
+    h('div', { class: 'lvl-row' }, lvlBadge, h('div', { class: 'lvl-mid' }, h('div', { class: 'meter gold' }, msMeter), msText)),
+    h('div', { class: 'level-actions' }, ui.modeSeg(() => update()), lvlBtn),
     recipeBox,
     h('div', { class: 'stat-grid' },
       h('div', { class: 'stat' }, h('div', { class: 'k', html: `${icon('level')} ${t('income')}` }), incomeV),
@@ -206,6 +206,22 @@ export function unlock(ui: PanelHost, i: number) {
 export function buildShopsPanel(ui: PanelHost) {
   const g = ui.game;
   ui.head(icon('shop'), t('shopsTitle'), `${g.s.shops.filter((x) => x.level > 0).length}/${SHOPS.length}`);
+  const track = h('div', { class: 'kitchen-track' });
+  for (const [i, d] of SHOPS.entries()) {
+    const owned = g.s.shops[i].level > 0;
+    const p = g.cookProgress(i);
+    const link = h('button', { onclick: () => {
+      if (!owned) return;
+      ui.close();
+      ui.world?.focusShop(i);
+      ui.hooks.openKitchen(i);
+    } }, h('span', { html: shopIcon(i) }), h('strong', {}, L(d.name)),
+    h('small', {}, owned ? `▶ ${t('ckDay')} ${g.cookNextDay(i)} · ${p.stars.reduce((sum,v) => sum + v, 0)} ★` : t('locked')));
+    link.disabled = !owned;
+    track.append(link);
+    if (!owned) break;
+  }
+  ui.sheetBody.append(h('div', { class: 'section-ttl' }, t('ckChoose')), track);
   const rep = g.lastReport;
   if (rep) {
     const advice = rep.worst >= 0 ? `${L(SHOPS[rep.worst].name)} ${t('adviceLost')}` : t('adviceGood');

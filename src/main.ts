@@ -6,6 +6,7 @@ import '@fontsource/baloo-2/latin-ext-700.css';
 import '@fontsource/baloo-2/latin-800.css';
 import '@fontsource/baloo-2/latin-ext-800.css';
 import './ui/style.css';
+import './ui/service.css';
 import { Game } from './game/sim.ts';
 import { migrate, newState, type GameState } from './game/state.ts';
 import { World } from './three/world.ts';
@@ -57,6 +58,7 @@ async function boot() {
   const gameRoot = document.getElementById('game')!;
 
   const save = () => {
+    if (world?.cinematic) return;
     game.s.lastSave = Date.now();
     void writeSave(game.s);
   };
@@ -206,6 +208,8 @@ async function boot() {
     last = now;
     if (!paused) {
       try {
+        // Açılışta henüz oyuncu yok. Tezgâh ve müşteriler beklesin.
+        if (world.cinematic) { requestAnimationFrame(loop); return; }
         game.tick(dt);
         if (cook.active) {
           // mutfak açıkken sokak çizilmez (pil ve akıcılık); para ve zaman akmaya devam eder

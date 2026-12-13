@@ -24,6 +24,7 @@ export type { UiHooks };
 /** Sipariş baloncuğunun merkezi ekran kenarına en fazla bu kadar (px) yaklaşır: 52 px'lik
  *  baloncuğun yarısı + 4 px boşluk. Böylece kenardaki müşterinin baloncuğu tümüyle görünür. */
 const ORDER_EDGE = 30;
+const ORDER_OFFSETS = [[0, 0], [0, -28], [-30, 0], [30, 0], [-35, -42], [35, -42], [0, -56], [-56, 0], [56, 0], [0, 56]];
 
 export class UI implements PanelHost {
   game: Game;
@@ -181,7 +182,7 @@ export class UI implements PanelHost {
     };
     this.qb.more.innerHTML = '⋯';
     this.qb.more.setAttribute('aria-label', t('details'));
-    this.qb.cook.innerHTML = `<b>🍳</b><small>${t('ckShift')}</small>`;
+    this.qb.cook.innerHTML = `<b>${icon('mascot')}</b><small>${t('ckShift')}</small>`;
     this.qb.cook.setAttribute('aria-label', t('ckStart'));
     this.qb.root.append(this.qb.label, this.qb.cook, this.qb.collect, this.qb.level, this.qb.staff, this.qb.open, this.qb.more);
     this.goalEl = h('button', { class: 'goal-chip', onclick: () => this.goToGoal() });
@@ -485,6 +486,7 @@ export class UI implements PanelHost {
       // Kenardaki müşterinin baloncuğu ekran dışına taşmasın: yatayda ekranın içine sıkıştırılır,
       // böylece her zaman dokunulabilir (baloncuk 52 px; kenardan en az ORDER_EDGE px)
       const maxX = window.innerWidth - ORDER_EDGE;
+      const occupied: {x:number; y:number}[] = [];
       for (const pt of this.world.orderPoints()) {
         const c = g.waiting[pt.shop]?.find((x) => x.id === pt.id);
         if (!c) continue;
@@ -501,7 +503,19 @@ export class UI implements PanelHost {
           this.bubbleLayer.append(b);
           this.orderEls.set(id, b);
         }
-        this.place(b, Math.min(maxX, Math.max(ORDER_EDGE, p.x)), p.y);
+        // Aynı sıradaki siparişler üst üste bindiğinde yakındaki boş konumu kullan.
+        const x = Math.min(maxX, Math.max(ORDER_EDGE, p.x));
+        const anchor = { x, y: p.y };
+        for (const [dx, dy] of ORDER_OFFSETS) {
+          const ax = x + dx, ay = p.y + dy;
+          if (ax < ORDER_EDGE || ax > maxX || ay < 120 || ay > window.innerHeight - 132) continue;
+          if (occupied.some(o => (ax - o.x) ** 2 + (ay - o.y) ** 2 < 54 ** 2)) continue;
+          anchor.x = ax;
+          anchor.y = ay;
+          break;
+        }
+        occupied.push(anchor);
+        this.place(b, anchor.x, anchor.y);
         // sabır halkası: yeşil → sarı → kırmızı
         const f = Math.max(0, 1 - c.waited / c.patience);
         const key = String(Math.ceil(f * 40));
@@ -707,7 +721,7 @@ export class UI implements PanelHost {
 
   head(em: string, title: string, sub?: string) {
     this.sheetHead.append(
-      em.startsWith('<svg') ? h('div', { class: 'big-em', html: em }) : h('div', { class: 'big-em' }, em),
+      h('div', { class: 'big-em', html: em }),
       h('div', { class: 'grow' }, h('div', { class: 'ttl' }, title), sub ? h('div', { class: 'sub' }, sub) : null),
       h('button', { class: 'x-btn', onclick: () => this.close(), 'aria-label': t('close') }, '✕'),
     );
@@ -811,7 +825,7 @@ export class UI implements PanelHost {
   titleScreen(onStart: () => void) {
     this.root.classList.add('title');
     const el = h('div', { class: 'title-screen' },
-      h('div', { class: 'title-logo', html: 'Lezzet<br>Sokağı' }),
+      h('div', { class: 'title-logo', html: `Lezzet<br>S<span class="title-simit">${shopIcon(0)}</span>kağı`, 'aria-label': 'Lezzet Sokağı' }),
       h('div', { class: 'title-tag' }, t('tagline')),
       h('button', { class: 'btn gold title-btn', onclick: () => {
         audio.unlock();

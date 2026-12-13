@@ -2,14 +2,20 @@
 // Kurallar src/game/cook.ts içindedir; burası yalnızca gösterir ve dokunuşları iletir.
 import { SHOPS } from '../game/data.ts';
 import { COOK_DAYS, type StationDef } from '../game/kitchens.ts';
-import { Shift, COOK, type CookEvent, type CookUpgrades, type Customer, type OrderItem } from '../game/cook.ts';
+import { Shift, COOK, shiftGoal, goalProgress, type CookEvent, type CookUpgrades, type Customer, type OrderItem } from '../game/cook.ts';
 import type { Game } from '../game/sim.ts';
 import { t, L, money, type StrKey } from '../i18n.ts';
 import { audio } from '../audio.ts';
 import { haptic } from '../platform.ts';
 import { icon, shopIcon } from './icons.ts';
-import { foodIcon, applianceIcon, dishArt, portrait, sceneBackdrop, CK_DEFS, TRASH_ICON } from './food-icons.ts';
+import { foodIcon, applianceIcon, dishArt, TRASH_ICON } from './food-icons.ts';
+import { portrait, portraitCount } from './atlas.ts';
 import { h, type El } from './dom.ts';
+
+function goalTitle(day: number) {
+  const type = shiftGoal(day).type;
+  return t(type === 'serve' ? 'ckGoalServe' : type === 'combo' ? 'ckGoalCombo' : 'ckGoalStars');
+}
 
 export interface CookHooks {
   /** Mutfaktan sokağa dönülünce */
@@ -37,6 +43,7 @@ export class CookUI {
   private game: Game;
   private hooks: CookHooks;
   private shop = 0;
+  private faces = new Map<number, number>();
   private day = 1;
   private shift: Shift | null = null;
   private paused = false;
@@ -45,7 +52,7 @@ export class CookUI {
   guide = false;
   // mesai ekranının parçaları
   private els!: {
-    money: El; left: El; bar: El; stars: El[]; hint: El;
+    money: El; left: El; bar: El; stars: El[]; hint: El; status: El; streak: El; help: El;
     spots: El[]; slots: Map<string, El[]>; plates: El[]; drinks: Map<string, El[]>;
     bases: Map<string, El>; tops: Map<string, El>; floats: El;
   };
@@ -111,6 +118,7 @@ export class CookUI {
     this.root.style.setProperty('--aw1', d.awning[0]);
     this.root.style.setProperty('--aw2', d.awning[1]);
     const dayGrid = h('div', { class: 'ck-days' });
+    const mission = h('div', { class: 'shift-brief' });
     const menuBox = h('div', { class: 'ck-menu-list' });
     const playBtn = h('button', { class: 'btn wide ck-play', onclick: () => this.start(shop, sel) }) as HTMLButtonElement;
     const upBox = h('div', {});
@@ -118,12 +126,15 @@ export class CookUI {
       dayGrid.innerHTML = '';
       for (let n = 1; n <= COOK_DAYS; n++) {
         const open = n <= next;
+        const medal = (prog.medals ?? 0) & (1 << (n - 1));
         const st = prog.stars[n - 1] ?? 0;
         const b = h('button', { class: `ck-daychip${n === sel ? ' on' : ''}${open ? '' : ' locked'}`, 'aria-label': `${t('ckDay')} ${n}`, onclick: () => { if (!open) { audio.play('error'); return; } sel = n; audio.play('tap'); renderDays(); } },
-          h('b', {}, open ? String(n) : '🔒'), h('span', { class: 'st' }, '★'.repeat(st) + '☆'.repeat(3 - st)));
-        (b as HTMLButtonElement).disabled = false;
+          h('b', { html: open ? String(n) : icon('lock') }), medal ? h('i', { html: icon('trophy') }) : null, h('span', { class: 'st' }, '★'.repeat(st) + '☆'.repeat(3 - st)));
+        b.disabled = !open;
         dayGrid.append(b);
       }
+      const complete = (prog.medals ?? 0) & (1 << (sel - 1));
+      mission.innerHTML = `${icon('trophy')}<span>${goalTitle(sel)} · ${shiftGoal(sel).target}</span><b>${complete ? '✓ ' + t('ckWon') : '+1 ' + icon('gem')}</b>`;
       playBtn.innerHTML = `<span class="lvl-in">▶ ${t('ckDay')} ${sel} — ${t('ckStart')}</span>`;
       menuBox.innerHTML = '';
       for (const dish of kit.dishes) {
@@ -161,7 +172,7 @@ export class CookUI {
         h('button', { class: 'x-btn', 'aria-label': t('close'), onclick: () => this.close() }, '✕'),
       ),
       h('div', { class: 'ck-card-body' },
-        dayGrid, playBtn,
+        h('div', { class: 'section-ttl' }, t('ckChoose')), dayGrid, mission, playBtn,
         h('div', { class: 'section-ttl' }, `🍽️ ${t('ckMenuToday')}`), menuBox,
         h('div', { class: 'section-ttl' }, `🔧 ${t('ckUpgrades')}`), upBox,
       ),
@@ -187,6 +198,8 @@ export class CookUI {
     this.paused = false;
     this.finished = false;
     this.guide = g.s.stats.shifts < 2;
+    this.hinted = null;
+    this.warnT = 0;
     g.inShift = true;
     this.buildShift();
     this.show();
@@ -197,20 +210,52 @@ export class CookUI {
     const sh = this.shift!;
     const d = SHOPS[this.shop];
     const r = this.root;
-    r.innerHTML = CK_DEFS;
+    r.replaceChildren();
+    this.faces.clear();
     r.style.setProperty('--aw1', d.awning[0]);
     r.style.setProperty('--aw2', d.awning[1]);
     const press = (fn: () => boolean | void) => (e: Event) => { e.preventDefault(); if (this.paused || !this.shift || this.finished) return; const ok = fn(); if (ok === true) { audio.play('tap'); haptic('light'); } this.drain(); this.render(); };
-    const btn = (cls: string, label: string, fn: () => boolean | void) => { const b = h('button', { class: cls, 'aria-label': label }); b.addEventListener('pointerdown', press(fn)); return b; };
+    const btn = (cls: string, label: string, fn: () => boolean | void) => {
+      const b = h('button', { class: cls, 'aria-label': label });
+      const action = press(fn);
+      b.addEventListener('pointerdown', action);
+      b.addEventListener('click', e => { if (e.detail === 0) action(e); });
+      return b;
+    };
 
     const money = h('div', { class: 'ck-money' });
     const left = h('div', { class: 'ck-left' });
     const bar = h('i', {});
     const stars = COOK.stars.map((th) => h('span', { class: 'ck-star', style: `left:${Math.min(100, (th * 100) / BAR_MAX)}%` }, '★'));
     const hint = h('div', { class: 'ck-hint' });
-    const spots = sh.spots.map(() => h('div', { class: 'ck-spot' }));
+    const status = h('div', { class: 'shift-goal' });
+    const streak = h('div', { class: 'shift-chain' });
+    const help = h('button', { class: 'shift-help', 'aria-label': t('ckHelp'), html: icon('mascot') + '?', onclick: () => {
+      this.guide = !(this.guide || sh.priority !== null);
+      sh.priority = null;
+      this.render();
+    } });
+    const spots = sh.spots.map((_, index) => {
+      const spot = h('button', { class: 'ck-spot', 'aria-label': t('ckPriority'), onclick: () => {
+        const c = sh.spots[index];
+        if (!c || c.leaving || this.paused || this.finished) return;
+        sh.prioritize(c.id);
+        audio.play('tap');
+        this.warnT = 0;
+        this.render();
+      } });
+      return spot;
+    });
     const slots = new Map<string, El[]>();
-    const cookRow = h('div', { class: 'ck-row ck-cookers' });
+    // İçecek gözleri ocaktan daha dar. Boşluk ve kenarlık payını ayrıca ayır.
+    const burners = sh.cookers.reduce((n, c) => n + c.slots.length, 0);
+    const cups = sh.drinks.reduce((n, d) => n + d.slots.length, 0);
+    const units = burners + cups * .8;
+    const padding = sh.cookers.length * 26 + burners * 4 + (cups ? 22 + cups * 4 : 0);
+    const cookRow = h('div', {
+      class: 'ck-row ck-cookers',
+      style: `--units:${units};--gaps:${padding}px`,
+    });
     for (const ck of sh.cookers) {
       const list = ck.slots.map((_, i) => btn('ck-slot', L(ck.def.name), () => sh.tapCooker(ck.def.id, i)));
       slots.set(ck.def.id, list);
@@ -242,22 +287,23 @@ export class CookUI {
     for (const b of sh.instantBases()) { const e = tool(b, () => sh.tapBase(b.id)); e.classList.add('base'); bases.set(b.id, e); ingRow.append(e); }
     for (const b of sh.instantToppings()) { const e = tool(b, () => sh.tapTopping(b.id)); tops.set(b.id, e); ingRow.append(e); }
     const floats = h('div', { class: 'ck-floats' });
-    this.els = { money, left, bar, stars, hint, spots, slots, plates, drinks, bases, tops, floats };
+    this.els = { money, left, bar, stars, hint, status, streak, help, spots, slots, plates, drinks, bases, tops, floats };
 
     r.append(
       h('div', { class: 'ck-scene' },
-        h('div', { class: 'ck-bg', html: sceneBackdrop() }),
+        h('div', { class: 'ck-bg', html: icon('ferry', 'ck-ferry') }),
         h('div', { class: 'ck-awning' }),
         h('div', { class: 'ck-top' },
-          h('button', { class: 'x-btn', 'aria-label': t('close'), onclick: () => this.askQuit() }, '✕'),
+          h('button', { class: 'x-btn', 'aria-label': t('ckPause'), onclick: () => this.askQuit() }, 'Ⅱ'),
           h('div', { class: 'ck-daylabel' }, h('b', { html: shopIcon(this.shop) }), h('span', {}, `${t('ckDay')} ${this.day}`)),
           h('div', { class: 'ck-progress' }, h('div', { class: 'ck-bar' }, bar, ...stars), money),
           left,
         ),
         h('div', { class: 'ck-custs' }, ...spots),
       ),
-      h('div', { class: 'ck-counter' }, h('span', { class: 'nm' }, L(d.name)), hint),
-      h('div', { class: 'ck-kitchen' }, cookRow, h('div', { class: 'ck-row ck-plates' }, ...plates), ingRow),
+      h('div', { class: 'ck-counter' }, status, streak, help),
+      h('div', { class: 'ck-advice' }, h('span', { class: 'nm' }, t('ckPin')), hint),
+      h('div', { class: 'ck-kitchen' }, cookRow, h('div', { class: 'ck-row ck-plates', style: `--places:${plates.length}` }, ...plates), ingRow),
       floats,
     );
     this.render();
@@ -287,11 +333,19 @@ export class CookUI {
       case 'arrive': audio.play('tap'); break;
       case 'cooked': audio.play('level'); break;
       case 'burnt': audio.play('error'); haptic('medium'); this.floatAt(this.els.slots.get(e.station)?.[e.slot], t('ckBurnt'), 'bad'); break;
-      case 'deliver': audio.play('buy'); break;
+      case 'deliver': {
+        audio.play('buy');
+        const c = sh.spots.find(x => x?.id === e.customer);
+        if (c) this.els.spots[c.spot].classList.add('served');
+        break;
+      }
       case 'paid': {
         const c = sh.spots.find((x) => x && x.id === e.customer);
         const unit = this.game.cookUnit(this.shop);
-        audio.play('coin');
+        if (sh.rushLeft === COOK.rushSeconds) {
+          audio.play('special');
+          this.floatAt(this.els.streak, t('ckRush') + ' ×2', 'good hot');
+        } else audio.play('coin');
         haptic(e.combo >= 3 ? 'medium' : 'light');
         if (c) this.floatAt((this.els.spots[c.spot].querySelector('.ck-face') as El | null) ?? this.els.spots[c.spot], `+${money((e.value + e.tip) * unit)}${e.combo >= 2 ? ` ×${e.combo}` : ''}`, e.combo >= 3 ? 'good hot' : 'good');
         break;
@@ -322,7 +376,11 @@ export class CookUI {
 
   /** Sıradaki en yararlı hamle (ilk mesailerde gösterilir) */
   private suggest(sh: Shift): { el: El | undefined; text: string } {
-    const wait = (sh.spots.filter((c) => c && !c.leaving) as Customer[]).sort((a, b) => a.id - b.id);
+    for (const ck of sh.cookers) {
+      const burnt = ck.slots.findIndex(s => s.state === 'burnt');
+      if (burnt >= 0) return { el: this.els.slots.get(ck.def.id)?.[burnt], text: t('ckClear') };
+    }
+    const wait = sh.waiting().filter(c => sh.priority === null || sh.priority === c.id);
     const want = wait.flatMap((c) => c.items.filter((it) => !it.done));
     const wantDish = want.filter((it) => it.kind === 'dish').map((it) => sh.dish(it.id)!);
     // 1) hazır tabak
@@ -359,9 +417,13 @@ export class CookUI {
       if (!ck.slots.some((s) => s.state === 'cooking' || s.state === 'done') && empty >= 0) return { el: this.els.slots.get(d.base)?.[empty], text: `${L(ck.def.cook!.appliance)}: ${t('ckHintCook')}` };
       return { el: undefined, text: t('ckHintWait') };
     }
+    if (!hasFree && wantDish.length) {
+      const spare = sh.plates.findIndex(p => !wantDish.some(d => d.base === p.base && p.toppings.every(id => d.toppings.includes(id))));
+      if (spare >= 0) return { el: this.els.plates[spare].querySelector<El>('.ck-trash') ?? undefined, text: t('ckFreePlate') };
+    }
     // 5) müşteri yokken ocağı hazırla
     for (const ck of sh.cookers) {
-      if (ck.slots.some((s) => s.state !== 'empty')) continue;
+      if (!sh.remaining() || ck.slots.some((s) => s.state !== 'empty')) continue;
       return { el: this.els.slots.get(ck.def.id)?.[0], text: `${L(ck.def.cook!.appliance)}: ${t('ckHintCook')}` };
     }
     return { el: undefined, text: wait.length ? t('ckHintWait') : t('ckHintIdle') };
@@ -382,22 +444,49 @@ export class CookUI {
     const e = this.els;
     const unit = this.game.cookUnit(this.shop);
     const res = sh.result();
+    const goal = goalProgress(this.day, res);
+    set(e.status, String(goal.count) + goal.met, () => `${icon('trophy')} ${goalTitle(this.day)} <b>${Math.min(goal.count,goal.target)}/${goal.target}</b>${goal.met ? ' ✓' : ''}`);
+    const seconds = Math.ceil(sh.rushLeft);
+    set(e.streak, sh.combo + '/' + seconds, () => seconds
+      ? `${icon('u_speed')} ×2 · ${seconds}s`
+      : `${t('ckChain')} <b>×${sh.combo}</b>`);
+    e.streak.classList.toggle('rush', seconds > 0);
+    e.streak.style.setProperty('--remaining', Math.round(100 * (seconds ? sh.rushLeft / COOK.rushSeconds : sh.comboFraction)) + '%');
+    e.help.setAttribute('aria-pressed', String(this.guide || sh.priority !== null));
     set(e.money, money(sh.value * unit), () => `${icon('coin')}<span>${money(sh.value * unit)}</span>`);
     set(e.left, String(sh.remaining()), () => `<b>${sh.remaining()}</b><span>${t('ckLeft')}</span>`);
     e.bar.style.width = `${Math.min(100, (sh.value / (res.maxValue * BAR_MAX || 1)) * 100)}%`;
     e.stars.forEach((s, k) => s.classList.toggle('on', res.stars > k));
-    // müşteriler
+    // Aynı anda bekleyen iki müşteriye aynı yüzü verme.
+    for (const id of this.faces.keys()) {
+      if (!sh.spots.some(c => c?.id === id)) this.faces.delete(id);
+    }
     sh.spots.forEach((c, i) => {
       const el = e.spots[i];
+      (el as HTMLButtonElement).disabled = !c || !!c.leaving;
+      el.setAttribute('aria-pressed', String(!!c && sh.priority === c.id));
       if (!c) { set(el, '', () => ''); el.className = 'ck-spot'; return; }
+      let face = this.faces.get(c.id);
+      if (face === undefined) {
+        const used = new Set(this.faces.values());
+        face = c.look % portraitCount;
+        while (used.size < portraitCount && used.has(face)) face = (face + 1) % portraitCount;
+        this.faces.set(c.id, face);
+      }
       const f = Math.max(0, c.patience / c.max);
       const mood = c.leaving === 1 ? 3 : c.leaving === 2 ? 2 : f > 0.5 ? 0 : f > 0.22 ? 1 : 2;
       const key = `${c.id}|${mood}|${c.items.map((x) => (x.done ? 1 : 0)).join('')}|${c.leaving}`;
+      if (el.dataset.k !== key) {
+        const names = c.items.filter(it => !it.done).map(it => it.kind === 'dish'
+          ? L(sh.dish(it.id)!.name)
+          : L(sh.drinkDefs.find(d => d.id === it.id)!.name));
+        el.setAttribute('aria-label', [t('ckPriority'), ...names].join(' · '));
+      }
       set(el, key, () => `
         <div class="ck-order${c.items.length >= 3 ? ' many' : ''}">${c.items.map((it) => `<div class="ck-item${it.done ? ' done' : ''}">${this.itemHtml(sh, it, c.items.length < 3)}</div>`).join('')}</div>
         <div class="ck-pat"><i></i></div>
-        <div class="ck-face ck-art">${portrait(c.look, mood as 0 | 1 | 2 | 3)}</div>`);
-      el.className = `ck-spot on${c.leaving === 1 ? ' happy' : c.leaving === 2 ? ' angry' : ''}${f < 0.22 && !c.leaving ? ' late' : ''}`;
+        <div class="ck-face ck-art">${portrait(face, mood as 0 | 1 | 2 | 3)}</div>`);
+      el.className = `ck-spot on${c.items.some(it => it.done) ? ' served' : ''}${c.leaving === 1 ? ' happy' : c.leaving === 2 ? ' angry' : ''}${f < 0.22 && !c.leaving ? ' late' : ''}`;
       const bar = el.querySelector('.ck-pat i') as HTMLElement | null;
       if (bar) { bar.style.width = `${f * 100}%`; bar.style.background = f > 0.5 ? '#3fbf7f' : f > 0.22 ? '#f2b632' : '#e8563f'; }
     });
@@ -409,7 +498,7 @@ export class CookUI {
         const prog = s.state === 'cooking' ? s.t / ck.time : s.state === 'done' ? s.t / ck.burn : 0;
         set(el, s.state, () => (s.state === 'empty' ? `<span class="plus">+</span>` : `<span class="ring"></span><span class="food ck-art">${foodIcon(ck.def.id)}</span>`));
         el.className = `ck-slot ${s.state}${s.state === 'done' && prog > 0.6 ? ' hurry' : ''}`;
-        if (s.state === 'cooking' || s.state === 'done') el.style.setProperty('--p', `${Math.round(prog * 360)}deg`);
+        if (s.state === 'cooking' || s.state === 'done') el.style.setProperty('--p', `${Math.round(prog * 100)}%`);
       });
     }
     // tabaklar
@@ -434,14 +523,18 @@ export class CookUI {
     }
     // ipucu
     if (performance.now() > this.warnT) {
-      if (this.guide) {
+      if ((this.guide || sh.priority !== null) && sh.remaining() > 0) {
         const sg = this.suggest(sh);
         // sınıflar her karede yeniden yazıldığı için vurgu da her karede eklenir
         if (this.hinted !== sg.el) { this.hinted?.classList.remove('hint-on'); this.hinted = sg.el ?? null; }
         this.hinted?.classList.add('hint-on');
         e.hint.className = 'ck-hint show';
         if (e.hint.dataset.k !== sg.text) { e.hint.dataset.k = sg.text; e.hint.innerHTML = `${icon('mascot')}<span>${sg.text}</span>`; }
-      } else e.hint.className = 'ck-hint';
+      } else {
+        this.hinted?.classList.remove('hint-on');
+        this.hinted = null;
+        e.hint.className = 'ck-hint';
+      }
     }
   }
 
@@ -449,7 +542,11 @@ export class CookUI {
     if (this.finished || !this.shift) { this.close(); return; }
     this.paused = true;
     const ov = h('div', { class: 'ck-overlay' }, h('div', { class: 'ck-card small' },
-      h('p', { class: 'lead' }, t('ckQuitQ')),
+      h('div', { class: 'pause-head', html: `${shopIcon(this.shop)} ${L(SHOPS[this.shop].name)} · ${t('ckDay')} ${this.day}` }),
+      h('div', { class: 'pause-recipes' }, ...this.shift.dishes.map(d => h('div', { class: 'pause-recipe' },
+        h('span', {}, L(d.name)),
+        h('b', { html: [d.base, ...d.toppings].map(foodIcon).join(' + ') })))),
+      h('p', { class: 'rush-note' }, t('ckRushNote')),
       h('div', { class: 'ck-actions' },
         h('button', { class: 'btn', onclick: () => { ov.remove(); this.paused = false; } }, t('ckResume')),
         h('button', { class: 'btn red', onclick: () => this.close() }, t('ckQuit')),
@@ -469,18 +566,23 @@ export class CookUI {
     this.hooks.save();
     audio.play(out.passed ? 'achieve' : 'error');
     haptic(out.passed ? 'heavy' : 'medium');
+    const goal = goalProgress(this.day, res);
     const canNext = out.passed && this.day < COOK_DAYS;
+    const unlocked = canNext ? [...sh.kitchen.dishes, ...sh.kitchen.drinks].filter(x => x.unlock === this.day + 1) : [];
     const stars = h('div', { class: 'ck-result-stars' }, ...[0, 1, 2].map((k) => h('span', { class: k < out.stars ? 'on' : '', style: `animation-delay:${0.25 + k * 0.3}s` }, '★')));
     const stat = (v: string, k: string, cls = '') => h('div', { class: cls }, h('b', {}, v), h('span', {}, k));
     const ov = h('div', { class: 'ck-overlay' }, h('div', { class: `ck-card ck-result${out.passed ? '' : ' failed'}`, role: 'dialog', 'aria-label': t('ckDone') },
       h('div', { class: 'ck-result-ttl' }, out.passed ? t('ckDone') : t('ckFailed')),
       stars,
+      h('div', { class: 'shift-brief', html: `${icon('trophy')}<span>${goalTitle(this.day)} · ${Math.min(goal.count,goal.target)}/${goal.target}</span><b>${goal.met ? t('ckWon') : t('ckBonus')}</b>` }),
       out.passed ? null : h('p', { class: 'lead' }, t('ckFailedNote')),
       h('div', { class: 'ck-result-money', html: `${icon('coin')}<b>+${money(out.money)}</b>${out.gems ? `<span class="gem">${icon('gem')} +${out.gems}</span>` : ''}` }),
       h('div', { class: 'report-grid three' }, stat(String(res.served), t('ckServed')), stat(String(res.lost), t('ckLost'), res.lost ? 'bad' : ''), stat(`×${res.bestCombo}`, t('ckBestCombo'))),
+      unlocked.length ? h('div', { class: 'next-recipes' }, t('ckNext') + ' · ' + unlocked.map(d => L(d.name)).join(', ')) : null,
       h('div', { class: 'ck-actions col' },
         canNext ? h('button', { class: 'btn wide', onclick: () => this.start(this.shop, this.day + 1) }, `▶ ${t('ckNext')}`) : null,
         h('button', { class: `btn ${canNext ? 'blue' : ''} wide`, onclick: () => this.start(this.shop, this.day) }, `↻ ${t('ckRetry')}`),
+        h('button', { class: 'btn wide kitchen-return', onclick: () => this.openMenu(this.shop) }, t('ckAgain')),
         h('button', { class: 'btn gold wide', onclick: () => this.close() }, t('ckStreet')),
       )));
     ov.classList.add('arming');

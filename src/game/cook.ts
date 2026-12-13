@@ -10,7 +10,9 @@ export const COOK = {
   /** Hiç bekletmeden servis edilen müşterinin bahşişi (sipariş değerinin oranı) */
   tipMax: 0.3,
   /** Art arda memnun müşteri: bu süre içinde gelirse kombo artar (sn) */
-  comboWindow: 7,
+  comboWindow: 10,
+  rushSeconds: 8,
+  rushEvery: 3,
   comboStep: 0.1,
   comboMax: 5,
   /** Pişen yiyecek bu süre sonra yanar (pişme süresinin katı) */
@@ -105,6 +107,19 @@ interface Cooker { def: StationDef; kind: 'base' | 'topping'; slots: CookSlot[];
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
+/** Her üçüncü gün farklı bir beceri öne çıkar. */
+export function shiftGoal(day: number) {
+  if (day % 3 === 1) return { type: 'serve', target: Math.ceil(levelDef(day).customers * .85) } as const;
+  if (day % 3 === 2) return { type: 'combo', target: day < 5 ? 3 : 4 } as const;
+  return { type: 'stars', target: 3 } as const;
+}
+
+export function goalProgress(day: number, result: CookResult) {
+  const goal = shiftGoal(day);
+  const count = goal.type === 'serve' ? result.served : goal.type === 'combo' ? result.bestCombo : result.stars;
+  return { ...goal, count, met: count >= goal.target && result.stars > 0 };
+}
+
 export class Shift {
   readonly kitchen: KitchenDef;
   readonly level: LevelDef;
@@ -130,6 +145,17 @@ export class Shift {
   private maxValue = 0;
   private arriveT = 1;
   private comboT = 0;
+  private chain = 0;
+  rushLeft = 0;
+  priority: number | null = null;
+
+  get comboFraction() { return Math.max(0, this.comboT / COOK.comboWindow); }
+
+  /** Siparişe dokunmak hem hazırlama hem teslim sırasını değiştirir. */
+  prioritize(id: number) {
+    if (!this.spots.some(c => c?.id === id && !c.leaving)) return;
+    this.priority = this.priority === id ? null : id;
+  }
   private nextId = 1;
   private rnd: () => number;
 
@@ -207,19 +233,24 @@ export class Shift {
   }
 
   /** Bekleyen müşteriler, geliş sırasına göre */
-  private waiting(): Customer[] {
-    return (this.spots.filter((c) => c && !c.leaving) as Customer[]).sort((a, b) => a.id - b.id);
+  waiting(): Customer[] {
+    return (this.spots.filter((c) => c && !c.leaving) as Customer[]).sort((a, b) => Number(b.id === this.priority) - Number(a.id === this.priority) || a.id - b.id);
   }
 
   tick(dt: number) {
     if (this.ended) return;
     this.time += dt;
-    if (this.comboT > 0) { this.comboT -= dt; if (this.comboT <= 0) this.combo = 0; }
+    const prep = dt + Math.min(this.rushLeft, dt);
+    this.rushLeft = Math.max(0, this.rushLeft - dt);
+    if (this.comboT > 0) {
+      this.comboT -= dt;
+      if (this.comboT <= 0) this.combo = this.chain = 0;
+    }
     // pişiriciler
     for (const ck of this.cookers) {
       ck.slots.forEach((s, i) => {
         if (s.state === 'cooking') {
-          s.t += dt;
+          s.t += prep;
           if (s.t >= ck.time) { s.state = 'done'; s.t = 0; this.emit({ type: 'cooked', station: ck.def.id, slot: i }); }
         } else if (s.state === 'done') {
           s.t += dt;
@@ -230,7 +261,7 @@ export class Shift {
     // içecekler kendiliğinden dolar
     for (const d of this.drinks) for (const s of d.slots) {
       if (s.ready) continue;
-      s.t += dt;
+      s.t += prep;
       if (s.t >= d.time) { s.ready = true; s.t = 0; }
     }
     // müşteriler
@@ -247,7 +278,8 @@ export class Shift {
         c.leaving = 2;
         c.leaveT = COOK.leaveTime;
         this.lost++;
-        this.combo = 0;
+        this.combo = this.chain = this.comboT = 0;
+        if (this.priority === c.id) this.priority = null;
         this.emit({ type: 'left', customer: c.id });
       }
     });
@@ -312,7 +344,8 @@ export class Shift {
     const fits = (p: Plate, d: DishDef) => d.base === p.base && d.toppings.includes(id) && p.toppings.every((x) => d.toppings.includes(x));
     const cand = this.plates.filter((p) => p.base !== null && !p.toppings.includes(id));
     const wanted = this.waiting().flatMap((c) => c.items.filter((it) => !it.done && it.kind === 'dish').map((it) => this.dish(it.id)!));
-    const p = cand.find((pl) => wanted.some((d) => fits(pl, d))) ?? cand.find((pl) => this.dishes.some((d) => fits(pl, d)));
+    const p = wanted.map(d => cand.find(pl => fits(pl, d))).find(Boolean)
+      ?? cand.find(pl => this.dishes.some(d => fits(pl, d)));
     if (!p) { this.emit({ type: 'fail', why: 'notopping' }); return false; }
     p.toppings.push(id);
     return true;
@@ -374,6 +407,10 @@ export class Shift {
     const total = c.items.reduce((a, it) => a + this.itemValue(it), 0);
     this.combo = this.comboT > 0 ? Math.min(COOK.comboMax, this.combo + 1) : 1;
     this.comboT = COOK.comboWindow;
+    if (++this.chain % COOK.rushEvery === 0) this.rushLeft = COOK.rushSeconds;
+    if (this.priority === c.id) this.priority = null;
+    // Boş tezgâhta yeni müşteriyi beklerken seri bozulmasın.
+    if (!this.waiting().some(other => other.id !== c.id)) this.arriveT = Math.min(this.arriveT, 1.4);
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     const tip = total * COOK.tipMax * Math.max(0, c.patience / c.max) + total * COOK.comboStep * (this.combo - 1);
     this.value += tip;

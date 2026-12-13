@@ -712,13 +712,28 @@ export function prepareCityMaterial(tint: THREE.ColorRepresentation) {
 }
 
 /** Arka plan binası: hazır şehir binaları. Bir yuvaya ya tek geniş bina ya da iki dar bina sığar. */
-export function buildBuilding(seed: number, width = SPACING): THREE.Group {
+export function buildBuilding(seed: number, width = SPACING, planters = false): THREE.Group {
   const g = new THREE.Group();
   const rnd = mulberry(seed);
   const W = width - 0.1;
   const put = (name: string, s: number, x: number) => {
     // modelin tabanı y=0,1'de başlar; ön yüzü z=+0,65 civarındadır
     g.add(kit(name, s, x, -0.1 * s, -0.66 * s, 0));
+    if (planters) {
+      // Birinci kattaki çiçeklikler bina ile birlikte tek statik geometriye katılır.
+      const y = 1.12 * s;
+      const flower = [0xff5562, 0xffd35c, 0xff90a0][Math.abs(seed) % 3];
+      for (const dx of (WIDE.includes(name) ? [-.55, .55] : [0])) {
+        const center = x + dx * s;
+        g.add(at(box(1.54, .26, .56, 0x99503b), center, y, .15));
+        g.add(at(box(1.62, .08, .6, 0xe79759), center, y + .13, .15));
+        for (let i = -2; i <= 2; i++) {
+          const px = center + i * .29;
+          g.add(at(sphere(.23, i % 2 ? 0x498044 : 0x639342, 5), px, y + .22, .28));
+          g.add(at(sphere(.115, i % 2 ? 0xfff3bc : flower, 5), px, y + (i % 2 ? .28 : .4), .43));
+        }
+      }
+    }
   };
   if (rnd() < 0.55) {
     put(WIDE[Math.floor(rnd() * WIDE.length)], W / 2.01, 0);
@@ -828,6 +843,10 @@ export function buildPerson(o: { apron?: boolean; seed?: number; shirt?: number;
     const ap = box(0.42, 0.5, 0.05, 0xffffff);
     ap.position.set(0, 0.86, 0.26);
     g.add(ap);
+    g.add(at(box(.29, .16, .035, 0xe5c99d), 0, .78, .30));
+    const band = at(mesh(new THREE.TorusGeometry(.205, .054, 5, 14), mat(0xce3526)), 0, 1.18, 0);
+    band.rotation.x = Math.PI / 2;
+    g.add(band, at(sphere(.075, 0xe54326), .07, 1.15, .24));
   }
   const mkArm = (x: number) => {
     const sh = new THREE.Group();
@@ -868,6 +887,19 @@ export function buildPerson(o: { apron?: boolean; seed?: number; shirt?: number;
   const nose = new THREE.Mesh(geo.nose, mat(new THREE.Color(skin).multiplyScalar(0.88).getHex()));
   nose.position.set(0, HY - 0.02, 0.305);
   g.add(nose);
+  const smile = mesh(new THREE.TorusGeometry(.075, .012, 4, 9, 2.1), mat(0x68372a));
+  smile.rotation.z = -2.62;
+  smile.position.set(0, HY - .052, .291);
+  g.add(smile);
+  for (const sign of [-1, 1]) {
+    const ear = at(mesh(geo.cheek, mat(skin)), sign * .307, HY, 0);
+    ear.scale.set(.72, 1.28, .83);
+    g.add(ear);
+    const brow = at(mesh(geo.nose, mat(elder ? 0x847367 : 0x503229)), sign * .109, HY + .121, .268);
+    brow.scale.set(1.1, .28, .33);
+    brow.rotation.z = -.13 * sign;
+    g.add(brow);
+  }
 
   const hairCol = elder ? 0xd9d9d9 : pick(HAIR);
   if (o.special === 'critic' || o.special === 'generous') {
@@ -896,7 +928,19 @@ export function buildPerson(o: { apron?: boolean; seed?: number; shirt?: number;
     g.add(lens);
   } else if (o.apron) {
     g.add(at(mesh(new THREE.CylinderGeometry(0.27, 0.29, 0.2, 12), mat(0xffffff)), 0, HY + 0.3, 0));
-    g.add(at(mesh(new THREE.SphereGeometry(0.24, 10, 6), mat(0xffffff)), 0, HY + 0.42, 0));
+    for (const side of [-1, 0, 1]) {
+      const puff = at(mesh(geo.bun, mat(0xfffaf1)), .16 * side, HY + (side ? .43 : .48), 0);
+      puff.scale.set(1.34, 1.25, 2.1);
+      g.add(puff);
+    }
+    if (!skirt) {
+      for (const sign of [-1, 1]) {
+        const curl = at(mesh(geo.nose, mat(0x48261d)), sign * .064, HY - .07, .30);
+        curl.scale.set(1.72, .68, .52);
+        curl.rotation.z = sign * .15;
+        g.add(curl);
+      }
+    }
   } else {
     const style = winterLook ? r() * 0.55 + 0.45 : r();
     if (style < 0.72) {
@@ -904,6 +948,13 @@ export function buildPerson(o: { apron?: boolean; seed?: number; shirt?: number;
       hair.position.y = HY + 0.02;
       hair.rotation.x = -0.25;
       g.add(hair);
+      if (style > .36 && style < .58) {
+        for (const side of [-1, 1]) {
+          const lock = at(mesh(geo.bun, mat(hairCol)), side * .246, HY - .02, -.12);
+          lock.scale.set(.86, 2.24, 1.42);
+          g.add(lock);
+        }
+      }
       if (style < 0.22) {
         const bun = mesh(geo.bun, mat(hairCol));
         bun.position.set(0, HY + 0.3, -0.14);
